@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAG Chatbot</title>
+  <!-- marked.js for markdown rendering -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.6/marked.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f0f2f5; min-height: 100vh;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .page-hint {
+      color: #6b7280; font-size: 14px; text-align: center;
+      position: fixed; top: 40%; left: 50%; transform: translateX(-50%);
+      pointer-events: none;
+    }
+    .page-hint strong { color: #374151; }
+
+    /* FAB */
+    #chat-fab {
+      position: fixed; bottom: 28px; right: 28px;
+      width: 58px; height: 58px; border-radius: 50%;
+      background: linear-gradient(135deg, #4f46e5, #7c3aed);
+      border: none; cursor: pointer; box-shadow: 0 4px 18px rgba(79,70,229,.45);
+      display: flex; align-items: center; justify-content: center;
+      transition: transform .2s, box-shadow .2s; z-index: 1000;
+    }
+    #chat-fab:hover { transform: scale(1.08); }
+    #chat-fab svg { width: 26px; height: 26px; fill: #fff; }
+    #fab-badge {
+      position: absolute; top: -3px; right: -3px;
+      background: #ef4444; color: #fff; font-size: 10px; font-weight: 700;
+      border-radius: 99px; min-width: 18px; height: 18px;
+      display: none; align-items: center; justify-content: center; padding: 0 4px;
+    }
+
+    /* Popup */
+    #chat-popup {
+      position: fixed; bottom: 100px; right: 28px;
+      width: 420px; max-width: calc(100vw - 40px);
+      background: #fff; border-radius: 18px;
+      box-shadow: 0 12px 48px rgba(0,0,0,.18);
+      display: flex; flex-direction: column;
+      overflow: hidden; z-index: 999;
+      transform: scale(.92) translateY(16px);
+      opacity: 0; pointer-events: none;
+      transition: opacity .22s ease, transform .22s ease;
+    }
+    #chat-popup.open { transform: scale(1) translateY(0); opacity: 1; pointer-events: all; }
+
+    /* Header */
+    .chat-header {
+      background: linear-gradient(135deg, #4f46e5, #7c3aed);
+      padding: 16px 18px; display: flex; align-items: center; gap: 12px;
+      flex-shrink: 0;
+    }
+    .header-avatar {
+      width: 38px; height: 38px; border-radius: 50%;
+      background: rgba(255,255,255,.25);
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .header-avatar svg { width: 20px; height: 20px; fill: #fff; }
+    .header-text h3 { color: #fff; font-size: 15px; font-weight: 600; }
+    .header-text p  { color: rgba(255,255,255,.75); font-size: 11px; margin-top: 2px; }
+    .header-actions { margin-left: auto; display: flex; gap: 6px; }
+    .header-btn {
+      background: rgba(255,255,255,.15); border: none; border-radius: 8px;
+      width: 30px; height: 30px; cursor: pointer; color: #fff; font-size: 15px;
+      display: flex; align-items: center; justify-content: center; transition: background .15s;
+    }
+    .header-btn:hover { background: rgba(255,255,255,.28); }
+
+    /* Badge bar */
+    .badge-bar {
+      background: #f5f3ff; border-bottom: 1px solid #ede9fe;
+      padding: 6px 14px; display: flex; flex-wrap: wrap; gap: 5px; flex-shrink: 0;
+    }
+    .badge {
+      font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 99px;
+      background: #ede9fe; color: #5b21b6;
+    }
+
+    /* Ingest banner */
+    #ingest-banner {
+      background: #fef3c7; border-bottom: 1px solid #fcd34d;
+      padding: 7px 14px; font-size: 12px; color: #92400e;
+      display: none; align-items: center; justify-content: space-between; gap: 8px;
+      flex-shrink: 0;
+    }
+    #ingest-btn {
+      background: #f59e0b; color: #fff; border: none; border-radius: 6px;
+      padding: 4px 10px; font-size: 12px; cursor: pointer; white-space: nowrap;
+    }
+    #ingest-btn:hover { background: #d97706; }
+
+    /* Messages */
+    #messages {
+      flex: 1; overflow-y: auto; padding: 14px;
+      display: flex; flex-direction: column; gap: 14px;
+      max-height: 420px; min-height: 200px;
+      scrollbar-width: thin; scrollbar-color: #d1d5db transparent;
+    }
+    #messages::-webkit-scrollbar       { width: 4px; }
+    #messages::-webkit-scrollbar-track { background: transparent; }
+    #messages::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 2px; }
+
+    .bubble-row { display: flex; align-items: flex-start; gap: 8px; }
+    .bubble-row.user { flex-direction: row-reverse; }
+
+    .avatar-sm {
+      width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; margin-top: 2px;
+    }
+    .avatar-bot  { background: #ede9fe; }
+    .avatar-user { background: #4f46e5; color: #fff; font-weight: 600; }
+
+    .bubble-wrap { display: flex; flex-direction: column; max-width: 85%; }
+
+    .bubble {
+      padding: 11px 15px; border-radius: 16px;
+      font-size: 13.5px; line-height: 1.65; word-break: break-word;
+    }
+    .bubble.user {
+      background: linear-gradient(135deg, #4f46e5, #7c3aed);
+      color: #fff; border-bottom-right-radius: 4px;
+      align-self: flex-end;
+    }
+    .bubble.bot {
+      background: #f3f4f6; color: #111827;
+      border-bottom-left-radius: 4px;
+    }
+
+    /* ── Markdown styles inside bot bubble ── */
+    .bubble.bot p        { margin: 0 0 8px; }
+    .bubble.bot p:last-child { margin-bottom: 0; }
+
+    .bubble.bot ol,
+    .bubble.bot ul       { padding-left: 20px; margin: 6px 0 10px; }
+    .bubble.bot li       { margin-bottom: 5px; line-height: 1.6; }
+    .bubble.bot li:last-child { margin-bottom: 0; }
+
+    /* Nested lists */
+    .bubble.bot li > ul,
+    .bubble.bot li > ol  { margin: 4px 0 4px 4px; }
+
+    .bubble.bot strong   { font-weight: 700; color: #1e1b4b; }
+    .bubble.bot em       { font-style: italic; color: #374151; }
+
+    .bubble.bot h1, .bubble.bot h2, .bubble.bot h3 {
+      font-weight: 700; margin: 10px 0 4px; color: #1e1b4b;
+    }
+    .bubble.bot h1 { font-size: 16px; }
+    .bubble.bot h2 { font-size: 15px; }
+    .bubble.bot h3 { font-size: 14px; }
+
+    .bubble.bot code {
+      background: #e0e7ff; color: #3730a3;
+      padding: 1px 5px; border-radius: 4px;
+      font-family: "Fira Code", "Consolas", monospace; font-size: 12.5px;
+    }
+    .bubble.bot pre {
+      background: #1e1b4b; border-radius: 8px;
+      padding: 12px 14px; margin: 8px 0; overflow-x: auto;
+    }
+    .bubble.bot pre code {
+      background: none; color: #c7d2fe;
+      padding: 0; font-size: 12px; line-height: 1.6;
+    }
+    .bubble.bot blockquote {
+      border-left: 3px solid #a5b4fc; margin: 8px 0;
+      padding: 4px 12px; color: #4b5563; font-style: italic;
+      background: #eef2ff; border-radius: 0 6px 6px 0;
+    }
+    .bubble.bot hr {
+      border: none; border-top: 1px solid #e5e7eb; margin: 10px 0;
+    }
+    .bubble.bot table {
+      border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 12.5px;
+    }
+    .bubble.bot th, .bubble.bot td {
+      border: 1px solid #e5e7eb; padding: 6px 10px; text-align: left;
+    }
+    .bubble.bot th { background: #ede9fe; color: #3730a3; font-weight: 600; }
+    .bubble.bot tr:nth-child(even) td { background: #fafafa; }
+
+    /* Sources */
+    .sources {
+      margin-top: 8px; padding: 8px 10px;
+      background: #f9fafb; border: 1px solid #e5e7eb;
+      border-radius: 10px; font-size: 11.5px; color: #6b7280;
+    }
+    .sources strong { color: #374151; display: block; margin-bottom: 5px; }
+    .src-item {
+      display: flex; align-items: center; gap: 6px;
+      padding: 3px 0; border-bottom: 1px solid #f0f0f0;
+    }
+    .src-item:last-child { border-bottom: none; }
+    .src-name  { font-weight: 500; color: #374151; flex: 1; font-size: 11.5px; }
+    .src-meta  { color: #9ca3af; font-size: 10.5px; }
+    .cat-badge {
+      font-size: 9.5px; padding: 1px 6px; border-radius: 99px;
+      background: #dbeafe; color: #1d4ed8; font-weight: 600; text-transform: capitalize;
+    }
+
+    /* Typing indicator */
+    .typing-dots { display: flex; gap: 4px; align-items: center; padding: 4px 2px; }
+    .typing-dots span {
+      width: 7px; height: 7px; border-radius: 50%; background: #9ca3af;
+      animation: bounce 1.2s infinite;
+    }
+    .typing-dots span:nth-child(2) { animation-delay: .2s; }
+    .typing-dots span:nth-child(3) { animation-delay: .4s; }
+    @keyframes bounce {
+      0%,60%,100% { transform: translateY(0); }
+      30%          { transform: translateY(-6px); }
+    }
+
+    /* Input bar */
+    .chat-input-bar {
+      border-top: 1px solid #f0f0f0; padding: 12px 14px;
+      display: flex; gap: 8px; align-items: flex-end;
+      background: #fff; flex-shrink: 0;
+    }
+    #user-input {
+      flex: 1; border: 1.5px solid #e5e7eb; border-radius: 12px;
+      padding: 9px 13px; font-size: 13.5px; color: #111827;
+      resize: none; outline: none; line-height: 1.5;
+      max-height: 100px; overflow-y: auto;
+      transition: border-color .15s; font-family: inherit;
+    }
+    #user-input:focus { border-color: #7c3aed; }
+    #user-input::placeholder { color: #9ca3af; }
+    #send-btn {
+      width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0;
+      background: linear-gradient(135deg, #4f46e5, #7c3aed);
+      border: none; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: opacity .15s, transform .15s;
+    }
+    #send-btn:disabled { opacity: .4; cursor: not-allowed; }
+    #send-btn:not(:disabled):hover { transform: scale(1.05); }
+    #send-btn svg { width: 18px; height: 18px; fill: #fff; }
+
+    .chat-footer {
+      text-align: center; padding: 5px 0 9px;
+      font-size: 10.5px; color: #d1d5db; flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+
+<div class="page-hint">
+  <p>Your application lives here.</p>
+  <p style="margin-top:8px">Click the <strong>chat button</strong> ↘</p>
+</div>
+
+<button id="chat-fab" title="Open chat">
+  <svg viewBox="0 0 24 24"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/></svg>
+  <span id="fab-badge">1</span>
+</button>
+
+<div id="chat-popup" role="dialog" aria-modal="true">
+
+  <div class="chat-header">
+    <div class="header-avatar">
+      <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 14H11v-2h2zm0-4H11V7h2z"/></svg>
+    </div>
+    <div class="header-text">
+      <h3>AI Document Assistant</h3>
+      <p>MMR · Multi-Query · Reranker · Hybrid BM25</p>
+    </div>
+    <div class="header-actions">
+      <button class="header-btn" id="clear-btn" title="Clear">🗑</button>
+      <button class="header-btn" id="close-btn" title="Close">✕</button>
+    </div>
+  </div>
+
+  <div class="badge-bar">
+    <span class="badge">✦ Tuned Chunking</span>
+    <span class="badge">✦ MMR Retrieval</span>
+    <span class="badge">✦ Multi-Query</span>
+    <span class="badge">✦ Reranker</span>
+    <span class="badge">✦ Embed-3-Large</span>
+    <span class="badge">✦ Hybrid BM25</span>
+    <span class="badge">✦ PyMuPDF</span>
+  </div>
+
+  <div id="ingest-banner">
+    📄 Added new PDFs? Re-index them now.
+    <button id="ingest-btn">Re-index</button>
+  </div>
+
+  <div id="messages" role="log" aria-live="polite"></div>
+
+  <div class="chat-input-bar">
+    <textarea id="user-input" rows="1" placeholder="Ask something about your documents…"></textarea>
+    <button id="send-btn" disabled>
+      <svg viewBox="0 0 24 24"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></svg>
+    </button>
+  </div>
+  <div class="chat-footer">RAG · OpenAI text-embedding-3-large · ChromaDB · Cross-Encoder Reranker</div>
+</div>
+
+<script>
+  // Configure marked.js
+  marked.setOptions({
+    breaks: true,       // single newline → <br>
+    gfm: true,          // GitHub-flavoured markdown (tables, strikethrough, etc.)
+    headerIds: false,
+    mangle: false,
+  });
+
+  const fab        = document.getElementById('chat-fab');
+  const popup      = document.getElementById('chat-popup');
+  const closeBtn   = document.getElementById('close-btn');
+  const clearBtn   = document.getElementById('clear-btn');
+  const messages   = document.getElementById('messages');
+  const input      = document.getElementById('user-input');
+  const sendBtn    = document.getElementById('send-btn');
+  const badge      = document.getElementById('fab-badge');
+  const ingestBann = document.getElementById('ingest-banner');
+  const ingestBtn  = document.getElementById('ingest-btn');
+
+  let isOpen = false, pendingBadge = 0;
+
+  function openChat() {
+    isOpen = true;
+    popup.classList.add('open');
+    badge.style.display = 'none';
+    pendingBadge = 0;
+    setTimeout(() => input.focus(), 220);
+    if (messages.children.length === 0) addWelcome();
+  }
+  function closeChat() { isOpen = false; popup.classList.remove('open'); }
+
+  fab.addEventListener('click',      () => isOpen ? closeChat() : openChat());
+  closeBtn.addEventListener('click', closeChat);
+  clearBtn.addEventListener('click', () => { messages.innerHTML = ''; addWelcome(); });
+
+  function addWelcome() {
+    addBotMessage(
+      "👋 Hello! I'm your enhanced document assistant.\n\n" +
+      "I support **bold**, *italics*, numbered lists, bullet points, `code`, tables, and more in my answers.\n\n" +
+      "Ask me anything about your indexed documents!",
+      []
+    );
+  }
+
+  // Auto-resize textarea
+  input.addEventListener('input', () => {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 100) + 'px';
+    sendBtn.disabled = input.value.trim() === '';
+  });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (!sendBtn.disabled) sendMessage();
+    }
+  });
+  sendBtn.addEventListener('click', sendMessage);
+
+  /** Render a message bubble. Bot messages are parsed as Markdown. */
+  function makeBubble(role, text, sources = []) {
+    const row = document.createElement('div');
+    row.className = `bubble-row ${role}`;
+
+    const avatar = document.createElement('div');
+    avatar.className = `avatar-sm avatar-${role}`;
+    avatar.textContent = role === 'user' ? 'U' : '🤖';
+
+    const wrap   = document.createElement('div');
+    wrap.className = 'bubble-wrap';
+
+    const bubble = document.createElement('div');
+    bubble.className = `bubble ${role}`;
+
+    if (role === 'bot') {
+      // Parse markdown — marked.parse returns an HTML string
+      bubble.innerHTML = marked.parse(text);
+    } else {
+      // User messages: plain text, preserve line breaks
+      bubble.textContent = text;
+    }
+
+    wrap.appendChild(bubble);
+
+    // Source citations below bot bubbles
+    if (role === 'bot' && sources.length > 0) {
+      const srcDiv = document.createElement('div');
+      srcDiv.className = 'sources';
+      srcDiv.innerHTML =
+        `<strong>📎 Sources (${sources.length})</strong>` +
+        sources.map(s => `
+          <div class="src-item">
+            <span>📄</span>
+            <span class="src-name">${s.source}</span>
+            <span class="src-meta">p.${s.page + 1}</span>
+            <span class="cat-badge">${s.category || 'general'}</span>
+          </div>`).join('');
+      wrap.appendChild(srcDiv);
+    }
+
+    row.appendChild(avatar);
+    row.appendChild(wrap);
+    return row;
+  }
+
+  function addBotMessage(text, sources) {
+    messages.appendChild(makeBubble('bot', text, sources));
+    scrollBottom();
+    if (!isOpen) {
+      pendingBadge++;
+      badge.textContent   = pendingBadge;
+      badge.style.display = 'flex';
+    }
+  }
+
+  function showTyping() {
+    const row = document.createElement('div');
+    row.className = 'bubble-row bot';
+    row.id = 'typing-row';
+
+    const av = document.createElement('div');
+    av.className = 'avatar-sm avatar-bot';
+    av.textContent = '🤖';
+
+    const bub = document.createElement('div');
+    bub.className = 'bubble bot';
+    bub.innerHTML = '<div class="typing-dots"><span></span><span></span><span></span></div>';
+
+    row.appendChild(av);
+    row.appendChild(bub);
+    messages.appendChild(row);
+    scrollBottom();
+  }
+  function hideTyping() { document.getElementById('typing-row')?.remove(); }
+  function scrollBottom() { messages.scrollTop = messages.scrollHeight; }
+
+  async function sendMessage() {
+    const question = input.value.trim();
+    if (!question) return;
+
+    messages.appendChild(makeBubble('user', question));
+    scrollBottom();
+    input.value = '';
+    input.style.height = 'auto';
+    sendBtn.disabled = true;
+    showTyping();
+
+    try {
+      const res  = await fetch('/chat', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ question }),
+      });
+      const data = await res.json();
+      hideTyping();
+      if (res.ok) {
+        addBotMessage(data.answer, data.sources || []);
+      } else {
+        addBotMessage(`⚠️ **Error:** ${data.detail || 'Something went wrong.'}`, []);
+      }
+    } catch {
+      hideTyping();
+      addBotMessage('⚠️ **Could not reach the server.** Is the API running?', []);
+    }
+  }
+
+  ingestBtn.addEventListener('click', async () => {
+    ingestBtn.disabled    = true;
+    ingestBtn.textContent = 'Indexing…';
+    try {
+      const res  = await fetch('/ingest', { method: 'POST' });
+      const data = await res.json();
+      addBotMessage(
+        res.ok
+          ? '✅ **Documents re-indexed** with all improvements!'
+          : `⚠️ **Ingestion failed:** ${data.detail}`,
+        []
+      );
+    } catch {
+      addBotMessage('⚠️ Could not reach the ingestion endpoint.', []);
+    } finally {
+      ingestBtn.disabled    = false;
+      ingestBtn.textContent = 'Re-index';
+    }
+  });
+
+  setTimeout(() => { ingestBann.style.display = 'flex'; }, 3000);
+</script>
+</body>
+</html>

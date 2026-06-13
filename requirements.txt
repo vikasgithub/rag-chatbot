@@ -1,0 +1,32 @@
+# Server
+fastapi==0.111.0
+uvicorn==0.30.1
+python-multipart==0.0.9
+
+# LangChain — pinned to a compatible set
+langchain==0.3.7
+langchain-openai==0.2.9
+langchain-community==0.3.7
+langchain-chroma==0.1.4
+langchain-experimental==0.3.3
+langchain-cohere==0.3.1
+langchain-core==0.3.19
+
+# Vector store
+chromadb==0.5.3
+
+# PDF parsing
+pymupdf==1.24.5
+
+# BM25 hybrid search
+rank-bm25==0.2.2
+
+# Cross-encoder reranking (free, local)
+sentence-transformers==3.0.1
+
+# OpenAI
+openai==1.57.0
+
+# Utilities
+python-dotenv==1.0.1
+pydantic==2.7.4

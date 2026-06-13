@@ -1,0 +1,38 @@
+version: "3.9"
+
+services:
+  rag-chatbot:
+    image: rag-chatbot:latest          # built once with: docker build -t rag-chatbot .
+    container_name: rag-chatbot
+    ports:
+      - "8000:8000"
+    environment:
+      # ── Required ──────────────────────────────────────────────────────────
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+
+      # ── Optional overrides (defaults match the volume paths below) ────────
+      - PDF_FOLDER=/data/pdfs
+      - CHROMA_DIR=/data/chroma_db
+      - BM25_PATH=/data/bm25.pkl
+      - TEMPLATES_DIR=/data/templates
+      - STATIC_DIR=/data/static
+
+      # Set to "true" to force re-ingestion even if chroma_db already exists
+      - FORCE_INGEST=false
+
+    volumes:
+      # Mount your local folders into the container
+      # Left side  = path on YOUR machine  (edit these)
+      # Right side = path inside container (do not change)
+      - ./pdfs:/data/pdfs                    # your PDF files
+      - ./templates:/data/templates          # your index.html
+      - ./chroma_db:/data/chroma_db          # persisted vector store
+      - ./static:/data/static                # optional static assets
+
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s      # give ingestion time to finish on first run
